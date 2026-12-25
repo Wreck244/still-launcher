@@ -94,30 +94,40 @@ final class ThemePalette {
     }
 
     void applyToWindow(Activity activity) {
-        Window window = activity.getWindow();
-        window.setBackgroundDrawable(new ColorDrawable(background));
-        window.setStatusBarColor(Color.TRANSPARENT);
-        window.setNavigationBarColor(Color.TRANSPARENT);
+        try {
+            Window window = activity.getWindow();
+            if (window == null) {
+                return;
+            }
+            window.setBackgroundDrawable(new ColorDrawable(background));
+            window.setStatusBarColor(Color.TRANSPARENT);
+            window.setNavigationBarColor(Color.TRANSPARENT);
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            WindowInsetsController controller = window.getInsetsController();
-            if (controller != null) {
-                int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                int value = lightSystemBars ? mask : 0;
-                controller.setSystemBarsAppearance(value, mask);
+            View decor = window.peekDecorView();
+            if (decor == null) {
+                return;
             }
-        } else {
-            View decor = window.getDecorView();
-            int flags = decor.getSystemUiVisibility();
-            if (lightSystemBars) {
-                flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-                flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                WindowInsetsController controller = window.getInsetsController();
+                if (controller != null) {
+                    int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                            | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                    int value = lightSystemBars ? mask : 0;
+                    controller.setSystemBarsAppearance(value, mask);
+                }
             } else {
-                flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-                flags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                int flags = decor.getSystemUiVisibility();
+                if (lightSystemBars) {
+                    flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                    flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                } else {
+                    flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                    flags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                }
+                decor.setSystemUiVisibility(flags);
             }
-            decor.setSystemUiVisibility(flags);
+        } catch (Throwable ignored) {
+            // Avoid OEM window-decor crashes during Activity startup.
         }
     }
 

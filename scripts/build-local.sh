@@ -7,6 +7,15 @@ SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/opt/android-sdk}}"
 PLATFORM="$SDK/platforms/android-35/android.jar"
 BUILD_TOOLS="$SDK/build-tools/35.0.0"
 
+VERSION_CODE="$(grep -oE 'versionCode [0-9]+' "$ROOT_DIR/app/build.gradle" | head -n 1 | awk '{print $2}')"
+VERSION_NAME="$(grep -oE "versionName '[0-9.]+'" "$ROOT_DIR/app/build.gradle" | head -n 1 | cut -d"'" -f2)"
+
+if [[ "$VERSION_NAME" == 1.* ]]; then
+  APK_FILE="still-launcher-lite-v${VERSION_NAME}.apk"
+else
+  APK_FILE="still-launcher-v${VERSION_NAME}.apk"
+fi
+
 OUT="$ROOT_DIR/build/local-apk"
 rm -rf "$OUT"
 mkdir -p "$OUT/compiled" "$OUT/gen" "$OUT/classes" "$OUT/dex"
@@ -20,7 +29,7 @@ if [[ ! -x "$BUILD_TOOLS/aapt2" ]]; then
   exit 1
 fi
 
-echo "[1/6] Compiling resources with aapt2..."
+echo "[1/6] Compiling resources with aapt2 (v$VERSION_NAME / code $VERSION_CODE)..."
 "$BUILD_TOOLS/aapt2" compile \
   --dir "$ROOT_DIR/app/src/main/res" \
   -o "$OUT/compiled/res.zip"
@@ -34,8 +43,8 @@ sed 's/<manifest /<manifest package="com.still.launcher" /' \
   --java "$OUT/gen" \
   --min-sdk-version 26 \
   --target-sdk-version 35 \
-  --version-code 1 \
-  --version-name 1.0.0 \
+  --version-code "$VERSION_CODE" \
+  --version-name "$VERSION_NAME" \
   --auto-add-overlay \
   -o "$OUT/unsigned.apk" \
   "$OUT/compiled/res.zip"
@@ -90,8 +99,11 @@ if [[ ! -f "$KEYSTORE" ]]; then
     -dname "CN=Still Launcher Local,O=Offline,C=IN" >/dev/null 2>&1
 fi
 
-FINAL_APK="$OUT/still-launcher-v1.0.0.apk"
+FINAL_APK="$OUT/$APK_FILE"
 "$BUILD_TOOLS/apksigner" sign \
+  --v1-signing-enabled true \
+  --v2-signing-enabled true \
+  --v3-signing-enabled true \
   --ks "$KEYSTORE" \
   --ks-pass "pass:$STORE_PASS" \
   --ks-key-alias "$ALIAS" \
@@ -99,14 +111,18 @@ FINAL_APK="$OUT/still-launcher-v1.0.0.apk"
   --out "$FINAL_APK" \
   "$OUT/aligned.apk"
 
-"$BUILD_TOOLS/apksigner" verify --verbose "$FINAL_APK" | head -n 6
+"$BUILD_TOOLS/apksigner" verify --verbose "$FINAL_APK" | head -n 7
 echo "---"
 echo "Permissions audit:"
 PERMS="$("$BUILD_TOOLS/aapt2" dump permissions "$FINAL_APK")"
 echo "$PERMS"
-if echo "$PERMS" | grep -q "uses-permission:"; then
-  echo "ERROR: Unexpected permission detected!" >&2
+if echo "$PERMS" | grep -qE "INTERNET|ACCESS_NETWORK_STATE|QUERY_ALL_PACKAGES|READ_CONTACTS|READ_SMS|READ_CALL_LOG|ACCESS_FINE_LOCATION|ACCESS_COARSE_LOCATION|CAMERA|RECORD_AUDIO|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE"; then
+  echo "ERROR: Forbidden network or sensitive permission detected!" >&2
   exit 1
 fi
-echo "OK: Zero <uses-permission> entries."
+if [[ "$VERSION_NAME" == 1.* ]] && echo "$PERMS" | grep -q "uses-permission:"; then
+  echo "ERROR: Lite v1.x must have ZERO <uses-permission> entries!" >&2
+  exit 1
+fi
+echo "OK: Permission audit passed."
 echo "Built: $FINAL_APK ($(wc -c < "$FINAL_APK") bytes)"

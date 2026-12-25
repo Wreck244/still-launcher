@@ -1,10 +1,14 @@
-# Still Launcher ProGuard/R8 rules
-# Pure Android SDK app with no reflection-based serialization.
--optimizationpasses 5
+# Safe R8 rules for Still Launcher (zero reflection issues on OEM Android builds)
 -dontusemixedcaseclassnames
--repackageclasses ''
--allowaccessmodification
+-keepattributes *Annotation*,SourceFile,LineNumberTable
 
-# Keep Activity entry points referenced by AndroidManifest.xml
--keep public class com.still.launcher.HomeActivity
--keep public class com.still.launcher.DrawerActivity
+# Keep Activity entry points and their default constructors
+-keep public class com.still.launcher.HomeActivity {
+    public <init>();
+}
+-keep public class com.still.launcher.DrawerActivity {
+    public <init>();
+}
+-keepclassmembers class * extends android.app.Activity {
+    public <init>();
+}

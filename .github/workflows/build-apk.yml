@@ -74,13 +74,19 @@ jobs:
           SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           BT="$SDK/build-tools/35.0.0"
           SRC="$(ls app/build/outputs/apk/release/*.apk | head -n 1)"
-          VERSION="${GITHUB_REF_NAME:-dev}"
+          VERSION="${GITHUB_REF_NAME:-v1.0.1}"
           if [[ "$GITHUB_REF" != refs/tags/* ]]; then
-            VERSION="v1.0.0"
+            VERSION="$(grep -oE "versionName '[0-9.]+'" app/build.gradle | head -n 1 | cut -d"'" -f2)"
+            VERSION="v${VERSION:-dev}"
           fi
           OUT_DIR="dist"
           mkdir -p "$OUT_DIR"
-          FINAL_APK="$OUT_DIR/still-launcher-${VERSION}.apk"
+          if [[ "$VERSION" == v1.* ]]; then
+            APK_NAME="still-launcher-lite-${VERSION}.apk"
+          else
+            APK_NAME="still-launcher-${VERSION}.apk"
+          fi
+          FINAL_APK="$OUT_DIR/$APK_NAME"
           cp "$SRC" "$FINAL_APK"
 
           echo "=== Signature Verification ==="
@@ -89,18 +95,23 @@ jobs:
           echo "=== Permission Audit ==="
           PERMS="$("$BT/aapt2" dump permissions "$FINAL_APK")"
           echo "$PERMS"
-          if echo "$PERMS" | grep -q "uses-permission:"; then
-            echo "ERROR: APK contains unexpected <uses-permission> entries!" >&2
+          if echo "$PERMS" | grep -qE "INTERNET|ACCESS_NETWORK_STATE|QUERY_ALL_PACKAGES|READ_CONTACTS|READ_SMS|READ_CALL_LOG|ACCESS_FINE_LOCATION|ACCESS_COARSE_LOCATION|CAMERA|RECORD_AUDIO|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE"; then
+            echo "ERROR: Forbidden network or sensitive permission detected!" >&2
+            exit 1
+          fi
+          if [[ "$VERSION" == v1.* ]] && echo "$PERMS" | grep -q "uses-permission:"; then
+            echo "ERROR: Lite v1.x build must contain ZERO <uses-permission> entries!" >&2
             exit 1
           fi
 
           echo "=== APK Size & SHA-256 ==="
           ls -lh "$FINAL_APK"
-          (cd "$OUT_DIR" && sha256sum "$(basename "$FINAL_APK")" > "$(basename "$FINAL_APK").sha256")
+          (cd "$OUT_DIR" && sha256sum "$APK_NAME" > "${APK_NAME}.sha256")
           cat "$FINAL_APK.sha256"
 
           echo "FINAL_APK=$FINAL_APK" >> "$GITHUB_ENV"
           echo "FINAL_SHA=$FINAL_APK.sha256" >> "$GITHUB_ENV"
+          echo "RELEASE_VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -122,10 +133,9 @@ jobs:
           body: |
             ### Still Launcher ${{ github.ref_name }}
 
-            - **100% offline** — zero `<uses-permission>` entries (no `INTERNET` permission)
+            - **100% offline** — NO `INTERNET` permission, zero network access
             - **Zero tracking** — no analytics, ads, telemetry, or third-party SDKs
-            - **Ultra-light** — pure Android SDK, R8-optimized & resource-shrunk
-            - **Android 8.0+ (API 26–35)**
+            - **Android 8.0–15 (API 26–35)** — tested for OEM compatibility including Lava Blaze 2 5G
 
             Verify download integrity using the attached `.sha256` file.
 

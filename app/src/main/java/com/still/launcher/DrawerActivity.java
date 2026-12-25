@@ -72,12 +72,13 @@ public final class DrawerActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        CrashGuard.install(this);
         prefs = new Prefs(this);
         density = getResources().getDisplayMetrics().density;
         palette = ThemePalette.of(prefs.getThemeId());
-        palette.applyToWindow(this);
 
         buildUi();
+        palette.applyToWindow(this);
         applyInsets();
         applyTheme();
         loadApps(false);
@@ -92,15 +93,22 @@ public final class DrawerActivity extends Activity {
     protected void onStart() {
         super.onStart();
         if (!receiversRegistered) {
-            IntentFilter filter = new IntentFilter();
-            filter.addAction(Intent.ACTION_PACKAGE_ADDED);
-            filter.addAction(Intent.ACTION_PACKAGE_REMOVED);
-            filter.addAction(Intent.ACTION_PACKAGE_CHANGED);
-            filter.addDataScheme("package");
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                registerReceiver(packageReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
-            } else {
-                registerReceiver(packageReceiver, filter);
+            try {
+                IntentFilter filter = new IntentFilter();
+                filter.addAction(Intent.ACTION_PACKAGE_ADDED);
+                filter.addAction(Intent.ACTION_PACKAGE_REMOVED);
+                filter.addAction(Intent.ACTION_PACKAGE_CHANGED);
+                filter.addDataScheme("package");
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    try {
+                        registerReceiver(packageReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+                    } catch (SecurityException e) {
+                        registerReceiver(packageReceiver, filter, Context.RECEIVER_EXPORTED);
+                    }
+                } else {
+                    registerReceiver(packageReceiver, filter);
+                }
+            } catch (Throwable ignored) {
             }
             receiversRegistered = true;
         }

@@ -119,10 +119,17 @@ final class AppRepository {
         query.addCategory(Intent.CATEGORY_LAUNCHER);
 
         List<ResolveInfo> resolved;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            resolved = pm.queryIntentActivities(query, PackageManager.ResolveInfoFlags.of(0L));
-        } else {
-            resolved = pm.queryIntentActivities(query, 0);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                resolved = pm.queryIntentActivities(query, PackageManager.ResolveInfoFlags.of(0L));
+            } else {
+                resolved = pm.queryIntentActivities(query, 0);
+            }
+        } catch (Throwable ignored) {
+            return Collections.emptyList();
+        }
+        if (resolved == null) {
+            return Collections.emptyList();
         }
 
         List<AppEntry> apps = new ArrayList<>(resolved.size());
@@ -140,9 +147,16 @@ final class AppRepository {
             if (seen.put(key, Boolean.TRUE) != null) {
                 continue;
             }
-            CharSequence rawLabel = info.loadLabel(pm);
-            String label = rawLabel != null ? rawLabel.toString().trim() : pkg;
-            if (label.isEmpty()) {
+            String label = pkg;
+            try {
+                CharSequence rawLabel = info.loadLabel(pm);
+                if (rawLabel != null) {
+                    String trimmed = rawLabel.toString().trim();
+                    if (!trimmed.isEmpty()) {
+                        label = trimmed;
+                    }
+                }
+            } catch (Throwable ignored) {
                 label = pkg;
             }
             apps.add(new AppEntry(label, pkg, activity));

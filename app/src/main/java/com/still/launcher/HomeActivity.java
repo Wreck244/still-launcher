@@ -71,18 +71,19 @@ public final class HomeActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        CrashGuard.install(this);
         prefs = new Prefs(this);
         density = getResources().getDisplayMetrics().density;
         touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
         swipeMinDistance = dp(64);
 
         palette = ThemePalette.of(prefs.getThemeId());
-        palette.applyToWindow(this);
-
         buildUi();
+        palette.applyToWindow(this);
         setupGestures();
         applyInsets();
         applyThemeAndPrefs();
+        root.post(() -> CrashGuard.showIfCrashed(this, palette));
     }
 
     @Override
@@ -618,26 +619,40 @@ public final class HomeActivity extends Activity {
         if (receiversRegistered) {
             return;
         }
-        IntentFilter batteryFilter = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
-        Intent sticky;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            sticky = registerReceiver(batteryReceiver, batteryFilter, Context.RECEIVER_NOT_EXPORTED);
-        } else {
-            sticky = registerReceiver(batteryReceiver, batteryFilter);
-        }
-        if (sticky != null) {
-            updateBatteryText(sticky);
+        try {
+            IntentFilter batteryFilter = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
+            Intent sticky;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                try {
+                    sticky = registerReceiver(batteryReceiver, batteryFilter, Context.RECEIVER_NOT_EXPORTED);
+                } catch (SecurityException e) {
+                    sticky = registerReceiver(batteryReceiver, batteryFilter, Context.RECEIVER_EXPORTED);
+                }
+            } else {
+                sticky = registerReceiver(batteryReceiver, batteryFilter);
+            }
+            if (sticky != null) {
+                updateBatteryText(sticky);
+            }
+        } catch (Throwable ignored) {
         }
 
-        IntentFilter pkgFilter = new IntentFilter();
-        pkgFilter.addAction(Intent.ACTION_PACKAGE_ADDED);
-        pkgFilter.addAction(Intent.ACTION_PACKAGE_REMOVED);
-        pkgFilter.addAction(Intent.ACTION_PACKAGE_CHANGED);
-        pkgFilter.addDataScheme("package");
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(packageReceiver, pkgFilter, Context.RECEIVER_NOT_EXPORTED);
-        } else {
-            registerReceiver(packageReceiver, pkgFilter);
+        try {
+            IntentFilter pkgFilter = new IntentFilter();
+            pkgFilter.addAction(Intent.ACTION_PACKAGE_ADDED);
+            pkgFilter.addAction(Intent.ACTION_PACKAGE_REMOVED);
+            pkgFilter.addAction(Intent.ACTION_PACKAGE_CHANGED);
+            pkgFilter.addDataScheme("package");
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                try {
+                    registerReceiver(packageReceiver, pkgFilter, Context.RECEIVER_NOT_EXPORTED);
+                } catch (SecurityException e) {
+                    registerReceiver(packageReceiver, pkgFilter, Context.RECEIVER_EXPORTED);
+                }
+            } else {
+                registerReceiver(packageReceiver, pkgFilter);
+            }
+        } catch (Throwable ignored) {
         }
         receiversRegistered = true;
     }

@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.graphics.Insets;
+import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
@@ -26,13 +27,15 @@ import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.text.Collator;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /**
- * Instant offline A-Z app drawer with thumb-friendly search, quick index scrubbing,
- * optional auto-launch for single matches, and long-press pin/hide/info actions.
+ * Upgraded v2.0.0 offline A-Z app drawer with fonts, lazy icons, recent apps strip,
+ * custom app renaming, frozen-app controls, thumb search, and A-Z quick index.
  */
 public final class DrawerActivity extends Activity {
     static final String EXTRA_FOCUS_SEARCH = "focus_search";
@@ -48,6 +51,7 @@ public final class DrawerActivity extends Activity {
     private LinearLayout root;
     private TextView countView;
     private TextView closeButton;
+    private LinearLayout recentsRow;
     private ListView listView;
     private TextView emptyView;
     private LinearLayout indexStrip;
@@ -65,6 +69,7 @@ public final class DrawerActivity extends Activity {
         @Override
         public void onReceive(Context context, Intent intent) {
             AppRepository.get().markDirty();
+            IconCache.get().clear();
             loadApps(true);
         }
     };
@@ -78,7 +83,7 @@ public final class DrawerActivity extends Activity {
         palette = ThemePalette.of(prefs.getThemeId());
 
         buildUi();
-        palette.applyToWindow(this);
+        palette.applyToWindow(this, false);
         applyInsets();
         applyTheme();
         loadApps(false);
@@ -118,7 +123,7 @@ public final class DrawerActivity extends Activity {
     protected void onResume() {
         super.onResume();
         palette = ThemePalette.of(prefs.getThemeId());
-        palette.applyToWindow(this);
+        palette.applyToWindow(this, false);
         applyTheme();
         loadApps(false);
     }
@@ -128,7 +133,7 @@ public final class DrawerActivity extends Activity {
         if (receiversRegistered) {
             try {
                 unregisterReceiver(packageReceiver);
-            } catch (IllegalArgumentException ignored) {
+            } catch (Throwable ignored) {
             }
             receiversRegistered = false;
         }
@@ -153,8 +158,8 @@ public final class DrawerActivity extends Activity {
         topBar.setPadding(dp(24), dp(4), dp(12), dp(2));
 
         countView = new TextView(this);
-        countView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        countView.setLetterSpacing(0.08f);
+        countView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        countView.setLetterSpacing(0.10f);
         countView.setAllCaps(true);
         topBar.addView(countView, new LinearLayout.LayoutParams(
                 0,
@@ -177,6 +182,15 @@ public final class DrawerActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT
         ));
 
+        // Optional recent apps chips strip
+        recentsRow = new LinearLayout(this);
+        recentsRow.setOrientation(LinearLayout.HORIZONTAL);
+        recentsRow.setPadding(dp(18), dp(2), dp(18), dp(6));
+        root.addView(recentsRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
         // Main list + right A-Z quick index overlay
         FrameLayout listFrame = new FrameLayout(this);
 
@@ -185,10 +199,9 @@ public final class DrawerActivity extends Activity {
         listView.setDividerHeight(0);
         listView.setVerticalScrollBarEnabled(false);
         listView.setClipToPadding(false);
-        listView.setPadding(0, dp(4), 0, dp(12));
-        listView.setFastScrollEnabled(false);
+        listView.setPadding(0, dp(2), 0, dp(12));
 
-        adapter = new AppListAdapter(this, palette, prefs.getDrawerTextSp(), prefs.getHorizontalGravity());
+        adapter = new AppListAdapter(this, prefs, palette);
         listView.setAdapter(adapter);
         listView.setOnItemClickListener((parent, view, position, id) -> {
             AppEntry app = adapter.getAppAt(position);
@@ -371,25 +384,87 @@ public final class DrawerActivity extends Activity {
     }
 
     private void applyTheme() {
+        Typeface tf = FontStyle.typefaceOf(prefs.getFontId());
         root.setBackgroundColor(palette.background);
+        countView.setTypeface(tf);
         countView.setTextColor(palette.textSecondary);
+        closeButton.setTypeface(tf);
         closeButton.setTextColor(palette.textSecondary);
-        closeButton.setBackground(palette.rowRipple());
+        closeButton.setBackground(palette.roundedRowRipple(dp(24)));
+        emptyView.setTypeface(tf);
         emptyView.setTextColor(palette.textSecondary);
 
-        searchBar.setBackground(palette.roundedSurface(dp(16)));
+        searchBar.setBackground(palette.roundedSurface(dp(18)));
+        searchInput.setTypeface(tf);
         searchInput.setTextColor(palette.textPrimary);
         searchInput.setHintTextColor(palette.textSecondary);
+        clearButton.setTypeface(tf);
         clearButton.setTextColor(palette.textSecondary);
-        clearButton.setBackground(palette.rowRipple());
+        clearButton.setBackground(palette.roundedRowRipple(dp(22)));
 
         for (int i = 0; i < indexStrip.getChildCount(); i++) {
             View child = indexStrip.getChildAt(i);
             if (child instanceof TextView) {
+                ((TextView) child).setTypeface(tf);
                 ((TextView) child).setTextColor(palette.textSecondary);
             }
         }
-        adapter.updateStyle(palette, prefs.getDrawerTextSp(), prefs.getHorizontalGravity());
+        adapter.updateStyle(palette, prefs);
+        renderRecents();
+    }
+
+    private void renderRecents() {
+        recentsRow.removeAllViews();
+        if (!prefs.isShowRecents()) {
+            recentsRow.setVisibility(View.GONE);
+            return;
+        }
+        String query = searchInput.getText() == null ? "" : searchInput.getText().toString().trim();
+        if (!query.isEmpty()) {
+            recentsRow.setVisibility(View.GONE);
+            return;
+        }
+        List<String> keys = prefs.getRecentApps();
+        Set<String> hidden = prefs.getHiddenApps();
+        List<AppEntry> resolved = new ArrayList<>();
+        for (String key : keys) {
+            if (hidden.contains(key)) continue;
+            AppEntry app = AppRepository.get().findByKey(key);
+            if (app != null) resolved.add(app);
+        }
+        if (resolved.isEmpty()) {
+            recentsRow.setVisibility(View.GONE);
+            return;
+        }
+        recentsRow.setVisibility(View.VISIBLE);
+        Typeface tf = FontStyle.typefaceOf(prefs.getFontId());
+        for (int i = 0; i < resolved.size(); i++) {
+            final AppEntry app = resolved.get(i);
+            TextView chip = new TextView(this);
+            chip.setText(prefs.getDisplayLabel(app));
+            chip.setTypeface(tf);
+            chip.setTextColor(palette.textPrimary);
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            chip.setSingleLine(true);
+            chip.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            chip.setPadding(dp(12), dp(7), dp(12), dp(7));
+            chip.setGravity(Gravity.CENTER);
+            chip.setBackground(palette.pillRipple(dp(14), false));
+            chip.setOnClickListener(v -> launchAndReturn(app));
+            chip.setOnLongClickListener(v -> {
+                showAppOptions(app);
+                return true;
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    1f
+            );
+            if (i < resolved.size() - 1) {
+                lp.rightMargin = dp(6);
+            }
+            recentsRow.addView(chip, lp);
+        }
     }
 
     private void loadApps(boolean force) {
@@ -404,6 +479,13 @@ public final class DrawerActivity extends Activity {
                     allVisibleApps.add(app);
                 }
             }
+            Collator collator = Collator.getInstance(Locale.getDefault());
+            collator.setStrength(Collator.PRIMARY);
+            allVisibleApps.sort((a, b) -> {
+                int cmp = collator.compare(prefs.getDisplayLabel(a), prefs.getDisplayLabel(b));
+                return cmp != 0 ? cmp : a.packageName.compareTo(b.packageName);
+            });
+            renderRecents();
             applyFilter(searchInput.getText() == null ? "" : searchInput.getText().toString(), false);
         });
     }
@@ -418,9 +500,10 @@ public final class DrawerActivity extends Activity {
             List<AppEntry> prefixMatches = new ArrayList<>();
             List<AppEntry> containsMatches = new ArrayList<>();
             for (AppEntry app : allVisibleApps) {
-                if (app.normalizedLabel.startsWith(query)) {
+                String norm = AppEntry.normalize(prefs.getDisplayLabel(app));
+                if (norm.startsWith(query) || app.normalizedLabel.startsWith(query)) {
                     prefixMatches.add(app);
-                } else if (app.normalizedLabel.contains(query)) {
+                } else if (norm.contains(query) || app.normalizedLabel.contains(query)) {
                     containsMatches.add(app);
                 }
             }
@@ -429,6 +512,7 @@ public final class DrawerActivity extends Activity {
             filteredApps.addAll(containsMatches);
         }
 
+        renderRecents();
         adapter.setApps(filteredApps, !filtering);
         indexStrip.setVisibility(filtering || filteredApps.size() < 12 ? View.GONE : View.VISIBLE);
         emptyView.setVisibility(filteredApps.isEmpty() ? View.VISIBLE : View.GONE);
@@ -440,11 +524,15 @@ public final class DrawerActivity extends Activity {
     }
 
     private void showAppOptions(AppEntry app) {
+        String display = prefs.getDisplayLabel(app);
         boolean isFav = prefs.getFavorites().contains(app.componentKey);
+        boolean isFrozen = prefs.isFrozen(app.packageName);
+
         UiDialogs.showActionSheet(
                 this,
                 palette,
-                app.label,
+                prefs.getFontId(),
+                display,
                 app.packageName,
                 new UiDialogs.ActionItem(
                         isFav ? "Unpin from home" : "Pin to home",
@@ -454,15 +542,40 @@ public final class DrawerActivity extends Activity {
                         () -> {
                             if (isFav) {
                                 prefs.removeFavorite(app.componentKey);
-                                Toast.makeText(this, "Unpinned " + app.label, Toast.LENGTH_SHORT).show();
+                                Toast.makeText(this, "Unpinned " + display, Toast.LENGTH_SHORT).show();
                             } else {
                                 boolean added = prefs.addFavorite(app.componentKey);
                                 Toast.makeText(
                                         this,
-                                        added ? "Pinned " + app.label : "Home limit reached (" + Prefs.MAX_FAVORITES + ")",
+                                        added ? "Pinned " + display : "Home limit reached (" + Prefs.MAX_FAVORITES + ")",
                                         Toast.LENGTH_SHORT
                                 ).show();
                             }
+                        }
+                ),
+                new UiDialogs.ActionItem("Rename app", "Set a custom label on home & drawer", () ->
+                        UiDialogs.showTextPrompt(
+                                this,
+                                palette,
+                                prefs.getFontId(),
+                                "Rename " + app.label,
+                                "Leave empty to restore original name.",
+                                prefs.getAlias(app.componentKey),
+                                app.label,
+                                false,
+                                value -> {
+                                    prefs.setAlias(app.componentKey, value);
+                                    loadApps(false);
+                                }
+                        )
+                ),
+                new UiDialogs.ActionItem(
+                        isFrozen ? "Manage frozen app / App Info" : "Freeze background / Force stop",
+                        "Opens system Force stop & Battery settings",
+                        () -> {
+                            prefs.setFrozen(app.packageName, true);
+                            adapter.notifyDataSetChanged();
+                            SystemIntents.openAppInfo(this, app.packageName);
                         }
                 ),
                 new UiDialogs.ActionItem("Hide app", "Restore anytime from Settings → Hidden apps", () -> {
@@ -476,7 +589,7 @@ public final class DrawerActivity extends Activity {
     }
 
     private void launchAndReturn(AppEntry app) {
-        if (SystemIntents.launchApp(this, app)) {
+        if (SystemIntents.launchApp(this, app, prefs)) {
             finish();
         }
     }

@@ -35,13 +35,22 @@ final class AppRepository {
         t.setPriority(Thread.NORM_PRIORITY - 1);
         return t;
     });
-    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private volatile Handler mainHandler;
 
     private volatile List<AppEntry> cachedApps = Collections.emptyList();
     private volatile Map<String, AppEntry> cachedByKey = Collections.emptyMap();
     private volatile boolean dirty = true;
 
     private AppRepository() {
+    }
+
+    private Handler handler() {
+        Handler h = mainHandler;
+        if (h == null) {
+            h = new Handler(Looper.getMainLooper());
+            mainHandler = h;
+        }
+        return h;
     }
 
     static AppRepository get() {
@@ -63,7 +72,7 @@ final class AppRepository {
     void loadApps(Context context, boolean forceReload, Callback callback) {
         final Context appContext = context.getApplicationContext();
         if (!forceReload && !dirty && !cachedApps.isEmpty()) {
-            mainHandler.post(() -> callback.onAppsLoaded(cachedApps));
+            handler().post(() -> callback.onAppsLoaded(cachedApps));
             return;
         }
         executor.execute(() -> {
@@ -75,7 +84,7 @@ final class AppRepository {
             cachedApps = Collections.unmodifiableList(loaded);
             cachedByKey = Collections.unmodifiableMap(map);
             dirty = false;
-            mainHandler.post(() -> callback.onAppsLoaded(cachedApps));
+            handler().post(() -> callback.onAppsLoaded(cachedApps));
         });
     }
 

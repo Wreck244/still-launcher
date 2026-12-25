@@ -1,85 +1,59 @@
 # Still Launcher
 
-A minimal, calm, **100% offline** Android home screen launcher built with zero third-party dependencies, zero permissions, and zero tracking.
+Minimal, calm, **100% offline** Android home screen launcher — built with pure Android SDK (`android.*`), zero third-party dependencies, zero `INTERNET` permission, and zero tracking.
+
+## Two Releases — Pick the One You Want
+
+| Edition | Tag | Permissions | Size | Best For |
+|---|---|---|---|---|
+| **Still Lite** (Crash Fix) | [`v1.0.1`](https://github.com/Wreck244/still-launcher/releases/tag/v1.0.1) | **0 permissions** | ~32 KB | Ultra-minimal text-only launcher with Android 13/14 crash fixes |
+| **Still Full** | [`v2.0.0`](https://github.com/Wreck244/still-launcher/releases/tag/v2.0.0) | Optional `PACKAGE_USAGE_STATS` + optional lock-only `LockService` (**no `INTERNET`**) | ~50 KB | Fonts, icons, wallpaper scrim, double-tap lock, screen time, freeze manager & quick tools |
+
+> Tested for Android 8.0–15 (API 26–35) including **Lava Blaze 2 5G** (Android 13/14).
+
+## What's Fixed in `v1.0.1` Lite & `v2.0.0` Full
+- Moved `applyToWindow()` system bar styling **after** `setContentView()` and guarded `WindowInsetsController` against pre-decor crashes on OEM Android 12–14 builds.
+- Wrapped dynamic `BroadcastReceiver` registration (`ACTION_BATTERY_CHANGED`, `ACTION_PACKAGE_*`) with safe `RECEIVER_NOT_EXPORTED` / `RECEIVER_EXPORTED` fallback.
+- Guarded `PackageManager.queryIntentActivities()` and `loadLabel()` against malformed system apps.
+- Safer R8 keep rules preserving Activity constructors and line numbers.
+- Added local-only **`CrashGuard`** that records any unexpected error privately (never sent online) and shows a copyable diagnostic dialog on next launch.
+
+## `v2.0.0` Full Features (100% Offline)
+- **6 Built-in Fonts** — Clean Sans, Light Thin, Bold Medium, Condensed, Classic Serif, Minimal Mono (zero downloads).
+- **App Icons Mode** — Toggle between **Text-only**, **Color Icons**, and **Minimal Monochrome Icons** (bounded 4 MB LRU cache loaded lazily off the UI thread).
+- **Wallpaper Mode & Dim Scrim** — Show your real system wallpaper behind Home with 20%–80% readability tint, plus 1-tap **Set Wallpaper** picker and **5 themes** (OLED Black, Soft Slate, Warm Paper, Midnight Navy, Forest Dark).
+- **Double-Tap to Lock** — Optional zero-content Accessibility service (`LockService`, `canRetrieveWindowContent="false"`, zero events) that only calls `lockScreen()`.
+- **Screen Time & App Usage** — Offline **Today** & **Last 7 Days** usage bars powered by Android's local `UsageStatsManager`, plus optional daily badge under the clock.
+- **Freeze & Battery Manager** — Tracks your bookmarked background-restricted apps (`❄`), with 1-tap jumps to **Force stop / Battery → Restricted** and Android **Battery Saver** settings.
+- **Daily Focus Note & 3 Clock Styles** — Classic, Stacked two-line, and Compact clocks; battery pill with bar; optional focus reminder on Home.
+- **Quick Tools Sheet** — Zero-permission **Flashlight toggle**, Lock screen, Screen Time, Freeze Manager, Set Wallpaper, Wi-Fi / Bluetooth / Display / Battery Saver shortcuts.
+- **Custom App Rename, Swipe Apps & Recents** — Rename any app locally, choose custom left/right swipe apps, and view recent apps chips at the top of the drawer.
+- **Offline Backup / Restore** — Export/import all settings as JSON via clipboard (no storage permission or cloud).
 
 ## Privacy & Security Guarantees
+- **NO `INTERNET` permission** — physically blocked from network access by Android OS.
+- **NO analytics, ads, trackers, or third-party SDKs**.
+- **NO location, contacts, SMS, camera, microphone, or storage permissions**.
+- **NO cloud backup** (`allowBackup="false"`, `fullBackupContent="false"`).
+- **CI-audited APKs** — GitHub Actions runs `lintRelease`, `apksigner verify`, and `aapt2 dump permissions` on every release.
 
-You don't have to take our word for it — both the source code and the automated GitHub Actions build enforce these guarantees:
+## Install on Android
+1. Download the APK from [Releases](https://github.com/Wreck244/still-launcher/releases).
+2. Tap to install (allow **Install unknown apps** if prompted).
+3. Open **Still** → tap **`⋯`** → **Set as default launcher**.
 
-- **Zero `<uses-permission>` entries** — no `INTERNET`, no `ACCESS_NETWORK_STATE`, no location, no contacts, no storage, no `QUERY_ALL_PACKAGES`.
-- **Physically unable to phone home** — without `INTERNET`, Android blocks all network traffic at the OS level.
-- **Zero third-party libraries** — pure Android SDK (`android.*`) in Java 17; no analytics, ads, crash reporters, or binary blobs.
-- **No cloud backup** — `android:allowBackup="false"`, `android:fullBackupContent="false"`.
-- **No background services** — battery & package listeners run only while the launcher is visible.
-- **CI-audited APKs** — GitHub Actions runs `aapt2 dump permissions` and fails the build if any permission ever appears.
+### Optional `v2.0.0` Setup
+- **Double-Tap to Lock:** Settings → *Double-tap to lock* → enable **Still Double-Tap Lock** in Accessibility.
+- **Screen Time:** Settings → *Screen time & app usage* → allow **Usage access** for Still.
+- **Freeze Background Apps:** Settings → *Freeze & battery manager* → pick any heavy app → tap **Force stop** / **Battery → Restricted**.
 
-On Android 11–15, `<queries>` is declared strictly for launchable apps (`ACTION_MAIN` + `CATEGORY_LAUNCHER`) and standard system actions (Dialer, Camera, Clock, Calendar).
-
-## Features
-
-- **Calm Home Screen**: Locale-aware clock (`TextClock`, tap → Clock), date (tap → Calendar), optional battery percentage, and up to **8 pinned favorite apps** positioned in the thumb zone.
-- **Fast A–Z App Drawer**:
-  - Instant accent-insensitive search (prefix matches ranked first)
-  - Optional **auto-launch** when typing narrows down to a single match
-  - Right-side **A–Z quick-jump** touch strip
-  - Ergonomic bottom search bar that floats cleanly above the keyboard
-- **Gestures**:
-  - **Swipe Up** → App drawer
-  - **Swipe Down** → Notification shade *(falls back to drawer search if blocked by OEM)*
-  - **Swipe Left** → Camera *(toggleable)*
-  - **Swipe Right** → Phone / Dialer *(toggleable)*
-  - **Long-press** anywhere on Home (or tap `⋯`) → Settings
-  - **Long-press** any app → Pin/Unpin, Reorder, Hide/Unhide, or System App Info
-- **3 High-Contrast Themes**: OLED Black (`#000000`), Soft Slate, and Warm Paper Light — with automatic system bar icon contrast and Android 13+ monochrome themed icon support.
-- **Edge-to-Edge**: Proper `WindowInsets` handling for notches, gesture bars, and keyboard across Android 8.0–15 (API 26–35).
-- **Tiny Footprint**: ~45 KB signed APK, near-zero RAM (text-only UI, no cached app icon bitmaps), instant cold start.
-
-## Download & Install (Mobile)
-
-1. Open the **Releases** page (or **Actions → Build APK → `still-launcher-apk`** artifact).
-2. Download `still-launcher-v1.0.0.apk` to your Android phone (Android 8.0 or newer).
-3. Tap the downloaded APK and allow **Install unknown apps** for your browser/file manager if prompted.
-4. Open **Still** → tap **`⋯` (Settings)** → **Set as default launcher**.
-
-*(Optional: verify integrity with `sha256sum -c still-launcher-v1.0.0.apk.sha256`.)*
-
-## Building Yourself
-
-### Option 1: Offline SDK build (zero downloads needed)
-
-Requires only JDK 17+ and Android SDK platform `android-35` + `build-tools 35.0.0`:
+## Build & Test Locally
 
 ```bash
 ./scripts/build-local.sh
 ```
 
-Output: `build/local-apk/still-launcher-v1.0.0.apk` (signed, zipaligned, and permission-audited).
-
-### Option 2: Gradle (R8 minified + resource-shrunk)
-
-```bash
-gradle assembleRelease
-```
-
-## Release Signing with GitHub Secrets (Recommended for Seamless Updates)
-
-By default, GitHub Actions signs the optimized release APK with a debug keystore so anyone can install it immediately. To sign future updates with your own permanent key:
-
-1. Generate a keystore locally (keep it private, **never** commit it):
-   ```bash
-   keytool -genkeypair -v -keystore release.jks -alias still \
-     -keyalg RSA -keysize 2048 -validity 10000
-   ```
-2. Base64-encode it:
-   ```bash
-   base64 -w 0 release.jks
-   ```
-3. Add these GitHub repository **Settings → Secrets and variables → Actions**:
-   - `KEYSTORE_BASE64`
-   - `KEYSTORE_PASSWORD`
-   - `KEY_ALIAS`
-   - `KEY_PASSWORD`
-4. Push a tag (e.g. `git tag v1.0.1 && git push origin v1.0.1`) to build and publish a signed GitHub Release automatically.
+Pure Java 17 + Android SDK (`android-35`, `build-tools 35.0.0`) — no downloads required.
 
 ## License
 

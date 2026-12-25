@@ -74,6 +74,7 @@ final class CrashGuard {
         UiDialogs.showActionSheet(
                 activity,
                 palette,
+                new Prefs(activity).getFontId(),
                 "Previous Error Details",
                 trace,
                 new UiDialogs.ActionItem("Copy details", "Copy error log to clipboard", () -> {

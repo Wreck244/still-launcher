@@ -58,6 +58,16 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle --no-daemon assembleRelease lintRelease
 
+      - name: Print lint report on failure
+        if: failure()
+        shell: bash
+        run: |
+          for f in app/build/reports/lint-results-release.txt app/build/intermediates/lint_intermediate_text_report/release/lintReportRelease/lint-results-release.txt; do
+            if [[ -f "$f" ]]; then
+              cat "$f"
+            fi
+          done
+
       - name: Rename APK and verify offline security guarantees
         shell: bash
         run: |

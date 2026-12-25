@@ -619,7 +619,12 @@ public final class HomeActivity extends Activity {
             return;
         }
         IntentFilter batteryFilter = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
-        Intent sticky = registerReceiver(batteryReceiver, batteryFilter);
+        Intent sticky;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            sticky = registerReceiver(batteryReceiver, batteryFilter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            sticky = registerReceiver(batteryReceiver, batteryFilter);
+        }
         if (sticky != null) {
             updateBatteryText(sticky);
         }

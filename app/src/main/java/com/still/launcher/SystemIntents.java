@@ -100,6 +100,7 @@ final class SystemIntents {
         }
     }
 
+    @android.annotation.SuppressLint("WrongConstant")
     static boolean expandNotificationShade(Context context) {
         try {
             Object statusBarService = context.getSystemService("statusbar");
